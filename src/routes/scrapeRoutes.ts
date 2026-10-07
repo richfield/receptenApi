@@ -151,7 +151,10 @@ router.get('/', async (req: Request, res: Response) => {
         if (!isMarleySpoon && recipe && recipe.instructions) {
             const savedRecipe = await saveRecipe(convertIRecipeToRecipeData(recipe));
             if (savedRecipe.images && savedRecipe.images?.length > 0 && savedRecipe._id) {
-                setImageByUrl(savedRecipe._id, savedRecipe.images[0])
+                await setImageByUrl(savedRecipe._id, savedRecipe.images[0]).catch(error => {
+                    // eslint-disable-next-line no-console
+                    console.error('Unable to download recipe image:', error instanceof Error ? error.message : error);
+                });
             }
 
             res.json(savedRecipe);
@@ -230,7 +233,10 @@ router.get('/', async (req: Request, res: Response) => {
             if (marleySpoonRecipe.name && marleySpoonRecipe.recipeInstructions.length > 0) {
                 const savedRecipe = await saveRecipe(marleySpoonRecipe);
                 if (marleySpoonRecipe.images[0] && savedRecipe._id) {
-                    await setImageByUrl(savedRecipe._id, marleySpoonRecipe.images[0]);
+                    await setImageByUrl(savedRecipe._id, marleySpoonRecipe.images[0]).catch(imageError => {
+                        // eslint-disable-next-line no-console
+                        console.error('Unable to download recipe image:', imageError instanceof Error ? imageError.message : imageError);
+                    });
                 }
                 await browser.close();
                 res.json(savedRecipe);
@@ -304,7 +310,10 @@ router.get('/', async (req: Request, res: Response) => {
         if (newRecipe.images && newRecipe.images?.length > 0 && newRecipe._id) {
             const image = newRecipe.images.find(i => i);
             if (image) {
-                setImageByUrl(newRecipe._id, image);
+                await setImageByUrl(newRecipe._id, image).catch(imageError => {
+                    // eslint-disable-next-line no-console
+                    console.error('Unable to download recipe image:', imageError instanceof Error ? imageError.message : imageError);
+                });
             }
         }
 
@@ -313,7 +322,7 @@ router.get('/', async (req: Request, res: Response) => {
         res.json(newRecipe);
     } catch (error) {
         // eslint-disable-next-line no-console
-        console.error({ error, req, res });
+        console.error(error);
         res.json(error);
     }
 });
