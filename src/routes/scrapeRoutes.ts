@@ -1,10 +1,11 @@
 import express, { Request, Response } from 'express';
 import { parseURL } from 'html-recipe-parser';
-import puppeteer, { type Page } from 'puppeteer';
+import puppeteer, { type Browser, type Page } from 'puppeteer';
 import { convertIRecipeToRecipeData } from '../functions';
 import { saveRecipe, setImageByUrl } from '../services/recipeService';
 import { RecipeData } from '../Types';
 import { IRecipe } from 'html-recipe-parser/dist/interfaces';
+import { parseArticleRecipe } from '../services/articleRecipeParser';
 
 const router = express.Router();
 
@@ -123,6 +124,7 @@ const extractVisibleInstructions = async (page: Page): Promise<RecipeInstruction
  *         description: Parsed and saved recipe
  */
 router.get('/', async (req: Request, res: Response) => {
+    let browser: Browser | undefined;
     try {
         const myUrl = req.query['url'] as string;
         if (!myUrl) {
@@ -130,25 +132,26 @@ router.get('/', async (req: Request, res: Response) => {
             return;
         }
         const isMarleySpoon = new URL(myUrl).hostname.endsWith('marleyspoon.nl');
+        const isEefjeFriedhoff = ['eefjefriedhoff.nl', 'www.eefjefriedhoff.nl'].includes(new URL(myUrl).hostname);
         // Set a timeout of 30 seconds
         const timeoutPromise = new Promise((_, reject) =>
             setTimeout(() => reject(new Error('Request timed out')), 30000)
         );
 
         // Wrap the parseURL call with the timeout
-        const parseRecipePromise: Promise<IRecipe | string> = parseURL(myUrl).catch((err: Error) => {
-            res.json(err);
-            return err;
+        const parseRecipePromise: Promise<IRecipe | string | undefined> = parseURL(myUrl).catch((err: Error) => {
+            console.error('Unable to parse recipe with html-recipe-parser:', err);
+            return undefined;
         });
 
-        let recipe = await Promise.race([timeoutPromise, parseRecipePromise]).catch(err => err) as IRecipe | string;
+        let recipe = await Promise.race([timeoutPromise, parseRecipePromise]) as IRecipe | string | undefined;
         // let recipe: Recipe|string = await parseURL(myUrl).catch((err: Error) => { res.json(err); return err; });
         if (typeof recipe === 'string') {
             // res.status(500).json({ error: 'Cannot parse url: ' + myUrl });
             // return;
             recipe = {} as IRecipe;
         }
-        if (!isMarleySpoon && recipe && recipe.instructions) {
+        if (!isMarleySpoon && recipe && recipe.instructions && (!isEefjeFriedhoff || recipe.instructions.length > 0)) {
             const savedRecipe = await saveRecipe(convertIRecipeToRecipeData(recipe));
             if (savedRecipe.images && savedRecipe.images?.length > 0 && savedRecipe._id) {
                 await setImageByUrl(savedRecipe._id, savedRecipe.images[0]).catch(error => {
@@ -161,7 +164,7 @@ router.get('/', async (req: Request, res: Response) => {
             return;
         }
         // Launch Puppeteer to scrape the webpage
-        const browser = await puppeteer.launch({
+        browser = await puppeteer.launch({
             headless: true,
             ...(process.env.PUPPETEER_EXECUTABLE_PATH
                 ? { executablePath: process.env.PUPPETEER_EXECUTABLE_PATH }
@@ -238,7 +241,6 @@ router.get('/', async (req: Request, res: Response) => {
                         console.error('Unable to download recipe image:', imageError instanceof Error ? imageError.message : imageError);
                     });
                 }
-                await browser.close();
                 res.json(savedRecipe);
                 return;
             }
@@ -288,6 +290,8 @@ router.get('/', async (req: Request, res: Response) => {
                 recipeData.images = [recipeData.image]
             }
 
+        } else if (isEefjeFriedhoff) {
+            recipeData = parseArticleRecipe(await page.content(), myUrl);
         } else {
             // Fallback extraction logic using Puppeteer
             recipeData = convertIRecipeToRecipeData(await page.evaluate((url) => {
@@ -317,13 +321,15 @@ router.get('/', async (req: Request, res: Response) => {
             }
         }
 
-        // Close the browser
-        await browser.close();
         res.json(newRecipe);
     } catch (error) {
         // eslint-disable-next-line no-console
         console.error(error);
-        res.json(error);
+        res.status(500).json({ error: 'Unable to scrape recipe' });
+    } finally {
+        if (browser) {
+            await browser.close();
+        }
     }
 });
 
