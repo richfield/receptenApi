@@ -1,4 +1,6 @@
 import express, { Request, Response } from 'express';
+import axios from 'axios';
+import * as cheerio from 'cheerio';
 import { parseURL } from 'html-recipe-parser';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import { convertIRecipeToRecipeData } from '../functions';
@@ -11,14 +13,10 @@ const router = express.Router();
 
 const normalizeJsonLd = (content: string): string => content.replace(/[\u0000-\u001F]/g, ' ');
 
-const decodeHtmlEntities = (value: string): string => value
-    .replace(/&#(\d+);/g, (_match, code: string) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([\da-f]+);/gi, (_match, code: string) => String.fromCodePoint(parseInt(code, 16)))
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>');
+const decodeHtmlEntities = (value: string): string => {
+    const decoded = cheerio.load(`<div>${value}</div>`)('div').text();
+    return cheerio.load(`<div>${decoded}</div>`)('div').text().replace(/\s+/g, ' ').trim();
+};
 
 const decodeRecipeText = (recipe: RecipeData): RecipeData => ({
     ...recipe,
@@ -69,6 +67,32 @@ const flattenInstructions = (value: unknown): RecipeInstruction[] => {
 const recipeScore = (recipe: RecipeData): number =>
     (Array.isArray(recipe.recipeInstructions) ? recipe.recipeInstructions.length : 0) * 2
     + (Array.isArray(recipe.recipeIngredient) ? recipe.recipeIngredient.length : 0);
+
+export const extractJsonLdRecipes = (html: string): RecipeData[] => {
+    const $ = cheerio.load(html);
+    const recipes: RecipeData[] = [];
+
+    $('script[type="application/ld+json"]').each((_, script) => {
+        try {
+            const jsonData = JSON.parse(normalizeJsonLd($(script).html() || '').trim()) as Record<string, unknown>;
+            const nodes = Array.isArray(jsonData['@graph'])
+                ? [jsonData, ...jsonData['@graph'] as unknown[]]
+                : [jsonData];
+
+            nodes.forEach(node => {
+                if (!node || typeof node !== 'object') return;
+                const candidate = node as Record<string, unknown>;
+                const types = Array.isArray(candidate['@type']) ? candidate['@type'] : [candidate['@type']];
+                if (types.includes('Recipe')) recipes.push(candidate as RecipeData);
+            });
+        } catch (error) {
+            // eslint-disable-next-line no-console
+            console.warn('Unable to parse JSON-LD recipe:', error instanceof Error ? error.message : error);
+        }
+    });
+
+    return recipes;
+};
 
 const extractVisibleInstructions = async (page: Page): Promise<RecipeInstruction[]> => page.evaluate(() => {
     const elements = Array.from(document.querySelectorAll('h2, h3, p'));
@@ -163,6 +187,41 @@ router.get('/', async (req: Request, res: Response) => {
             res.json(savedRecipe);
             return;
         }
+
+        try {
+            const response = await axios.get<string>(myUrl, {
+                timeout: 15000,
+                responseType: 'text',
+                headers: {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
+                    'Accept-Language': 'nl-NL,nl;q=0.9,en;q=0.8',
+                    'Accept': 'text/html,application/xhtml+xml',
+                },
+            });
+            const jsonLdRecipe = extractJsonLdRecipes(response.data)
+                .sort((left, right) => recipeScore(right) - recipeScore(left))[0];
+
+            if (jsonLdRecipe?.name) {
+                jsonLdRecipe.url = myUrl;
+                jsonLdRecipe.recipeInstructions = flattenInstructions(jsonLdRecipe.recipeInstructions);
+                if (typeof jsonLdRecipe.image === 'string') {
+                    jsonLdRecipe.images = [new URL(jsonLdRecipe.image, myUrl).href];
+                }
+                const savedRecipe = await saveRecipe(decodeRecipeText(jsonLdRecipe));
+                if (savedRecipe.images?.[0] && savedRecipe._id) {
+                    await setImageByUrl(savedRecipe._id, savedRecipe.images[0]).catch(imageError => {
+                        // eslint-disable-next-line no-console
+                        console.error('Unable to download recipe image:', imageError instanceof Error ? imageError.message : imageError);
+                    });
+                }
+                res.json(savedRecipe);
+                return;
+            }
+        } catch (staticScrapeError) {
+            // eslint-disable-next-line no-console
+            console.warn('Unable to scrape recipe without a browser:', staticScrapeError instanceof Error ? staticScrapeError.message : staticScrapeError);
+        }
+
         // Launch Puppeteer to scrape the webpage
         browser = await puppeteer.launch({
             headless: true,
