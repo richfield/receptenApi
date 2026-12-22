@@ -381,6 +381,8 @@ router.get('/', async (req: Request, res: Response) => {
             }, myUrl));
         }
         if (isAlbertHeijn && !recipeData.name) {
+            // eslint-disable-next-line no-console
+            console.warn('Albert Heijn returned no recipe. Page title:', await page.title(), '| final URL:', page.url());
             res.status(502).json({ error: 'Albert Heijn blocked the request or the recipe could not be found' });
             return;
         }
