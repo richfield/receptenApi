@@ -157,6 +157,7 @@ router.get('/', async (req: Request, res: Response) => {
         }
         const isMarleySpoon = new URL(myUrl).hostname.endsWith('marleyspoon.nl');
         const isEefjeFriedhoff = ['eefjefriedhoff.nl', 'www.eefjefriedhoff.nl'].includes(new URL(myUrl).hostname);
+        const isAlbertHeijn = /(^|\.)ah\.nl$/.test(new URL(myUrl).hostname);
         // Set a timeout of 30 seconds
         const timeoutPromise = new Promise((_, reject) =>
             setTimeout(() => reject(new Error('Request timed out')), 30000)
@@ -241,6 +242,14 @@ router.get('/', async (req: Request, res: Response) => {
         });
 
         const page = await browser.newPage();
+        if (isAlbertHeijn) {
+            // ah.nl bot protection rejects the default headless fingerprint
+            await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36');
+            await page.evaluateOnNewDocument(() => {
+                Object.defineProperty(navigator, 'webdriver', { get: () => false });
+                Object.defineProperty(navigator, 'languages', { get: () => ['nl-NL', 'nl', 'en-US', 'en'] });
+            });
+        }
         await page.setExtraHTTPHeaders({
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/92.0.4515.159 Safari/537.36',
             'Accept-Language': 'en-US,en;q=0.9',
@@ -249,7 +258,10 @@ router.get('/', async (req: Request, res: Response) => {
         });
 
         // Navigate to the specified URL
-        await page.goto(myUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await page.goto(myUrl, { waitUntil: isAlbertHeijn ? 'networkidle2' : 'domcontentloaded', timeout: 30000 });
+        if (isAlbertHeijn) {
+            await page.waitForSelector('script[type="application/ld+json"]', { timeout: 10000 }).catch(() => undefined);
+        }
         if (isMarleySpoon) {
             await page.waitForSelector('h1', { timeout: 10000 }).catch(() => undefined);
         }
@@ -368,6 +380,10 @@ router.get('/', async (req: Request, res: Response) => {
                 };
             }, myUrl));
         }
+        if (isAlbertHeijn && !recipeData.name) {
+            res.status(502).json({ error: 'Albert Heijn blocked the request or the recipe could not be found' });
+            return;
+        }
         // Save recipe to SQLite database
         const newRecipe = await saveRecipe(decodeRecipeText(recipeData));
         if (newRecipe.images && newRecipe.images?.length > 0 && newRecipe._id) {
@@ -392,4 +408,4 @@ router.get('/', async (req: Request, res: Response) => {
     }
 });
 
-export default router;
+export default router;
