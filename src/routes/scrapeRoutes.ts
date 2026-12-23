@@ -168,6 +168,73 @@ const extractVisibleInstructions = async (page: Page): Promise<RecipeInstruction
     return steps;
 });
 
+const saveJsonLdRecipe = async (html: string, sourceUrl: string) => {
+    const jsonLdRecipe = extractJsonLdRecipes(html)
+        .sort((left, right) => recipeScore(right) - recipeScore(left))[0];
+    if (!jsonLdRecipe?.name) return undefined;
+
+    jsonLdRecipe.url = sourceUrl;
+    jsonLdRecipe.recipeInstructions = flattenInstructions(jsonLdRecipe.recipeInstructions);
+    if (typeof jsonLdRecipe.image === 'string') {
+        jsonLdRecipe.images = [new URL(jsonLdRecipe.image, sourceUrl).href];
+    } else if (Array.isArray(jsonLdRecipe.image)) {
+        jsonLdRecipe.images = jsonLdRecipe.image;
+    }
+    const savedRecipe = await saveRecipe(decodeRecipeText(jsonLdRecipe));
+    if (savedRecipe.images?.[0] && savedRecipe._id) {
+        await setImageByUrl(savedRecipe._id, savedRecipe.images[0]).catch(imageError => {
+            // eslint-disable-next-line no-console
+            console.error('Unable to download recipe image:', imageError instanceof Error ? imageError.message : imageError);
+        });
+    }
+    return savedRecipe;
+};
+
+/**
+ * @openapi
+ * /scrape/import:
+ *   post:
+ *     summary: Import a recipe from page HTML or JSON-LD copied in the user's own browser
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [url, html]
+ *             properties:
+ *               url:
+ *                 type: string
+ *               html:
+ *                 type: string
+ *                 description: Page HTML, or just its application/ld+json script tags
+ *     responses:
+ *       200:
+ *         description: Parsed and saved recipe
+ *       422:
+ *         description: No recipe found in the supplied data
+ */
+router.post('/import', async (req: Request, res: Response) => {
+    try {
+        const { url, html } = req.body as { url?: unknown; html?: unknown };
+        if (typeof url !== 'string' || typeof html !== 'string' || !html.trim()) {
+            res.status(400).json({ error: 'url and html are required' });
+            return;
+        }
+        new URL(url);
+        const savedRecipe = await saveJsonLdRecipe(html, url);
+        if (!savedRecipe) {
+            res.status(422).json({ error: 'No recipe found in the supplied data' });
+            return;
+        }
+        res.json(savedRecipe);
+    } catch (error) {
+        // eslint-disable-next-line no-console
+        console.error(error);
+        res.status(500).json({ error: 'Unable to import recipe' });
+    }
+});
+
 /**
  * @openapi
  * /scrape:
@@ -235,22 +302,8 @@ router.get('/', async (req: Request, res: Response) => {
                     'Accept': 'text/html,application/xhtml+xml',
                 },
             });
-            const jsonLdRecipe = extractJsonLdRecipes(response.data)
-                .sort((left, right) => recipeScore(right) - recipeScore(left))[0];
-
-            if (jsonLdRecipe?.name) {
-                jsonLdRecipe.url = myUrl;
-                jsonLdRecipe.recipeInstructions = flattenInstructions(jsonLdRecipe.recipeInstructions);
-                if (typeof jsonLdRecipe.image === 'string') {
-                    jsonLdRecipe.images = [new URL(jsonLdRecipe.image, myUrl).href];
-                }
-                const savedRecipe = await saveRecipe(decodeRecipeText(jsonLdRecipe));
-                if (savedRecipe.images?.[0] && savedRecipe._id) {
-                    await setImageByUrl(savedRecipe._id, savedRecipe.images[0]).catch(imageError => {
-                        // eslint-disable-next-line no-console
-                        console.error('Unable to download recipe image:', imageError instanceof Error ? imageError.message : imageError);
-                    });
-                }
+            const savedRecipe = await saveJsonLdRecipe(response.data, myUrl);
+            if (savedRecipe) {
                 res.json(savedRecipe);
                 return;
             }
