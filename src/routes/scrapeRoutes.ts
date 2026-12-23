@@ -98,6 +98,21 @@ export const extractJsonLdRecipes = (html: string): RecipeData[] => {
     return recipes;
 };
 
+// Bot-protection pages can reload the tab mid-scrape, which detaches the frame we're evaluating in
+const retryOnNavigation = async <T>(action: () => Promise<T>, attempts = 4): Promise<T> => {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await action();
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            if (attempt >= attempts || !/detached Frame|Execution context was destroyed/i.test(message)) {
+                throw error;
+            }
+            await new Promise(resolve => setTimeout(resolve, 2000));
+        }
+    }
+};
+
 const extractVisibleInstructions = async (page: Page): Promise<RecipeInstruction[]> => page.evaluate(() => {
     const elements = Array.from(document.querySelectorAll('h2, h3, p'));
     const steps: { '@type': 'HowToStep'; name: string; text: string }[] = [];
@@ -325,9 +340,9 @@ router.get('/', async (req: Request, res: Response) => {
         // Extract recipe data from <script type="application/ld+json">
         let recipeData: RecipeData = {};
         const recipeCandidates: RecipeData[] = [];
-        const scriptElements = await page.evaluate(() => {
+        const scriptElements = await retryOnNavigation(() => page.evaluate(() => {
             return Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map(script => script.innerHTML);
-        });
+        }));
 
         for (const scriptContent of scriptElements) {
             if (scriptContent) {
@@ -354,14 +369,14 @@ router.get('/', async (req: Request, res: Response) => {
             .sort((left, right) => recipeScore(right) - recipeScore(left))[0] ?? {};
         recipeData.recipeInstructions = flattenInstructions(recipeData.recipeInstructions);
         if (recipeData.recipeInstructions.length < 2) {
-            const visibleInstructions = await extractVisibleInstructions(page);
+            const visibleInstructions = await retryOnNavigation(() => extractVisibleInstructions(page));
             if (visibleInstructions.length > recipeData.recipeInstructions.length) {
                 recipeData.recipeInstructions = visibleInstructions;
             }
         }
         if (isAlbertHeijn && !recipeData.name) {
             // eslint-disable-next-line no-console
-            console.warn('Albert Heijn returned no recipe. Page title:', await page.title(), '| final URL:', page.url());
+            console.warn('Albert Heijn returned no recipe. Page title:', await page.title().catch(() => 'unknown'), '| final URL:', page.url());
             res.status(502).json({ error: 'Albert Heijn blocked the request or the recipe could not be found' });
             return;
         }
