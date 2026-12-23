@@ -229,7 +229,8 @@ router.get('/', async (req: Request, res: Response) => {
 
         // Launch Puppeteer to scrape the webpage
         browser = await (isAlbertHeijn ? puppeteerExtra : puppeteer).launch({
-            headless: true,
+            // ah.nl blocks headless Chrome; use a real window when a (virtual) display exists
+            headless: !(isAlbertHeijn && process.env.DISPLAY),
             ...(process.env.PUPPETEER_EXECUTABLE_PATH
                 ? { executablePath: process.env.PUPPETEER_EXECUTABLE_PATH }
                 : {}),

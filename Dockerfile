@@ -20,6 +20,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxdamage1 \
     libxrandr2 \
     xdg-utils \
+    xvfb \
+    xauth \
     libu2f-udev \
     libxshmfence1 \
     libglu1-mesa \
@@ -32,4 +34,4 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 COPY . .
 
-CMD ["node", "app.js"]
+CMD ["xvfb-run", "-a", "node", "app.js"]
