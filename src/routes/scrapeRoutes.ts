@@ -1,4 +1,5 @@
 import express, { Request, Response } from 'express';
+import { spawn, type ChildProcess } from 'child_process';
 import axios from 'axios';
 import * as cheerio from 'cheerio';
 import { parseURL } from 'html-recipe-parser';
@@ -99,6 +100,22 @@ export const extractJsonLdRecipes = (html: string): RecipeData[] => {
 };
 
 // Bot-protection pages can reload the tab mid-scrape, which detaches the frame we're evaluating in
+let xvfbProcess: ChildProcess | undefined;
+
+// ah.nl blocks headless Chrome, so give it a window on a virtual display; undefined means none is available
+const ensureDisplay = async (): Promise<string | undefined> => {
+    if (process.env.DISPLAY) return process.env.DISPLAY;
+    if (!xvfbProcess) {
+        const child = spawn('Xvfb', [':99', '-screen', '0', '1280x1024x24', '-nolisten', 'tcp'], { stdio: 'ignore' });
+        const forget = () => { if (xvfbProcess === child) xvfbProcess = undefined; };
+        child.on('error', forget);
+        child.on('exit', forget);
+        xvfbProcess = child;
+        await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    return xvfbProcess ? ':99' : undefined;
+};
+
 const retryOnNavigation = async <T>(action: () => Promise<T>, attempts = 4): Promise<T> => {
     for (let attempt = 1; ; attempt++) {
         try {
@@ -242,10 +259,11 @@ router.get('/', async (req: Request, res: Response) => {
             console.warn('Unable to scrape recipe without a browser:', staticScrapeError instanceof Error ? staticScrapeError.message : staticScrapeError);
         }
 
+        const display = isAlbertHeijn ? await ensureDisplay() : undefined;
         // Launch Puppeteer to scrape the webpage
         browser = await (isAlbertHeijn ? puppeteerExtra : puppeteer).launch({
-            // ah.nl blocks headless Chrome; use a real window when a (virtual) display exists
-            headless: !(isAlbertHeijn && process.env.DISPLAY),
+            headless: !display,
+            ...(display ? { env: { ...process.env, DISPLAY: display } } : {}),
             ...(process.env.PUPPETEER_EXECUTABLE_PATH
                 ? { executablePath: process.env.PUPPETEER_EXECUTABLE_PATH }
                 : {}),

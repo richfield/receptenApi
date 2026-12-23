@@ -34,4 +34,4 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 COPY . .
 
-CMD ["xvfb-run", "-a", "node", "app.js"]
+CMD ["node", "app.js"]

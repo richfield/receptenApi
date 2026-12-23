@@ -9,4 +9,4 @@ services:
       - .env
     environment:
       PORT: "3005"
-    command: ["xvfb-run", "-a", "node", "app.js"]
+    command: ["node", "app.js"]
