@@ -93,6 +93,9 @@ app.use('/ratings', recipeRatingRoutes);
 import leftoverRoutes from './routes/leftoverRoutes';
 app.use('/leftovers', leftoverRoutes);
 
+import jumboRoutes from './routes/jumboRoutes';
+app.use('/jumbo', jumboRoutes);
+
 // Serve API docs using swagger-ui-express if openapi.json exists
 const openapiPath = path.join(process.cwd(), 'openapi.json');
 if (fs.existsSync(openapiPath)) {
