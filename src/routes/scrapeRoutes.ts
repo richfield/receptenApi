@@ -3,6 +3,8 @@ import axios from 'axios';
 import * as cheerio from 'cheerio';
 import { parseURL } from 'html-recipe-parser';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
+import puppeteerExtra from 'puppeteer-extra';
+import StealthPlugin from 'puppeteer-extra-plugin-stealth';
 import { convertIRecipeToRecipeData } from '../functions';
 import { saveRecipe, setImageByUrl } from '../services/recipeService';
 import { RecipeData } from '../Types';
@@ -10,6 +12,8 @@ import { IRecipe } from 'html-recipe-parser/dist/interfaces';
 import { parseArticleRecipe } from '../services/articleRecipeParser';
 
 const router = express.Router();
+
+puppeteerExtra.use(StealthPlugin());
 
 const normalizeJsonLd = (content: string): string => content.replace(/[\u0000-\u001F]/g, ' ');
 
@@ -224,7 +228,7 @@ router.get('/', async (req: Request, res: Response) => {
         }
 
         // Launch Puppeteer to scrape the webpage
-        browser = await puppeteer.launch({
+        browser = await (isAlbertHeijn ? puppeteerExtra : puppeteer).launch({
             headless: true,
             ...(process.env.PUPPETEER_EXECUTABLE_PATH
                 ? { executablePath: process.env.PUPPETEER_EXECUTABLE_PATH }
