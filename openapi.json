@@ -478,6 +478,42 @@
           }
         }
       }
+    },
+    "/scrape/import": {
+      "post": {
+        "summary": "Import a recipe from page HTML or JSON-LD copied in the user's own browser",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "url",
+                  "html"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "html": {
+                    "type": "string",
+                    "description": "Page HTML, or just its application/ld+json script tags"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Parsed and saved recipe"
+          },
+          "422": {
+            "description": "No recipe found in the supplied data"
+          }
+        }
+      }
     }
   },
   "tags": []
