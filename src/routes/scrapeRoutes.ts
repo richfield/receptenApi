@@ -354,6 +354,12 @@ router.get('/', async (req: Request, res: Response) => {
                 recipeData.recipeInstructions = visibleInstructions;
             }
         }
+        if (isAlbertHeijn && !recipeData.name) {
+            // eslint-disable-next-line no-console
+            console.warn('Albert Heijn returned no recipe. Page title:', await page.title(), '| final URL:', page.url());
+            res.status(502).json({ error: 'Albert Heijn blocked the request or the recipe could not be found' });
+            return;
+        }
         if (recipeData?.name) {
             if (Array.isArray(recipeData.image)) {
                 recipeData.images = recipeData.image
@@ -379,12 +385,6 @@ router.get('/', async (req: Request, res: Response) => {
                     instructions: Array.from(document.querySelectorAll('div[itemprop="recipeInstructions"] ol li')).map(el => el.textContent?.trim() || ''),
                 };
             }, myUrl));
-        }
-        if (isAlbertHeijn && !recipeData.name) {
-            // eslint-disable-next-line no-console
-            console.warn('Albert Heijn returned no recipe. Page title:', await page.title(), '| final URL:', page.url());
-            res.status(502).json({ error: 'Albert Heijn blocked the request or the recipe could not be found' });
-            return;
         }
         // Save recipe to SQLite database
         const newRecipe = await saveRecipe(decodeRecipeText(recipeData));
