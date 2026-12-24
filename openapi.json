@@ -514,6 +514,90 @@
           }
         }
       }
+    },
+    "/jumbo/search": {
+      "post": {
+        "summary": "Find Jumbo products for recipe ingredients",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ingredients"
+                ],
+                "properties": {
+                  "ingredients": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Up to three candidate products per ingredient"
+          },
+          "503": {
+            "description": "Jumbo credentials are not configured"
+          }
+        }
+      }
+    },
+    "/jumbo/basket": {
+      "post": {
+        "summary": "Add products to the Jumbo shopping cart",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "items"
+                ],
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "sku",
+                        "quantity",
+                        "unit"
+                      ],
+                      "properties": {
+                        "sku": {
+                          "type": "string"
+                        },
+                        "quantity": {
+                          "type": "integer"
+                        },
+                        "unit": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Number of products added"
+          },
+          "503": {
+            "description": "Jumbo credentials are not configured"
+          }
+        }
+      }
     }
   },
   "tags": []
