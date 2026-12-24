@@ -261,22 +261,22 @@ router.get('/', async (req: Request, res: Response) => {
         const isMarleySpoon = new URL(myUrl).hostname.endsWith('marleyspoon.nl');
         const isEefjeFriedhoff = ['eefjefriedhoff.nl', 'www.eefjefriedhoff.nl'].includes(new URL(myUrl).hostname);
         const isAlbertHeijn = /(^|\.)ah\.nl$/.test(new URL(myUrl).hostname);
-        // Set a timeout of 30 seconds
-        const timeoutPromise = new Promise((_, reject) =>
-            setTimeout(() => reject(new Error('Request timed out')), 30000)
-        );
+        let timeout: ReturnType<typeof setTimeout>;
+        const timeoutPromise = new Promise<undefined>(resolve => {
+            timeout = setTimeout(() => {
+                // eslint-disable-next-line no-console
+                console.warn('html-recipe-parser timed out; trying fallback scrapers');
+                resolve(undefined);
+            }, 30000);
+        });
 
-        // Wrap the parseURL call with the timeout
         const parseRecipePromise: Promise<IRecipe | string | undefined> = parseURL(myUrl).catch((err: Error) => {
             console.error('Unable to parse recipe with html-recipe-parser:', err);
             return undefined;
         });
 
-        let recipe = await Promise.race([timeoutPromise, parseRecipePromise]) as IRecipe | string | undefined;
-        // let recipe: Recipe|string = await parseURL(myUrl).catch((err: Error) => { res.json(err); return err; });
+        let recipe = await Promise.race([timeoutPromise, parseRecipePromise]).finally(() => clearTimeout(timeout));
         if (typeof recipe === 'string') {
-            // res.status(500).json({ error: 'Cannot parse url: ' + myUrl });
-            // return;
             recipe = {} as IRecipe;
         }
         if (!isMarleySpoon && recipe && recipe.instructions && (!isEefjeFriedhoff || recipe.instructions.length > 0)) {
