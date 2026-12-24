@@ -8,7 +8,8 @@
     "start": "node dist/app.js",
     "dev": "nodemon --watch src --exec ts-node src/app.ts",
     "generate:openapi": "node scripts/generate-openapi.js",
-    "test:ical": "ts-node scripts/test-generate-ical.ts"
+    "test:ical": "ts-node scripts/test-generate-ical.ts",
+    "test:scrape-timeout": "npm run build && node scripts/test-scrape-timeout.js"
   },
   "keywords": [],
   "author": "",
